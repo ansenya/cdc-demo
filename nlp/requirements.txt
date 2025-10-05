@@ -1,0 +1,12 @@
+fastapi[standard]~=0.116.1
+pydantic~=2.11.7
+sentence-transformers~=5.1.0
+torch~=2.8.0
+numpy
+scikit-learn
+python-json-logger~=3.3.0
+SQLAlchemy~=2.0.43
+asyncpg~=0.30.0
+greenlet~=3.2.4
+pgvector~=0.4.1
+pydantic-settings~=2.10.1

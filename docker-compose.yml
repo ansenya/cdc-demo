@@ -1,0 +1,145 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: root
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d
+    command: >
+      postgres -c wal_level=logical -c max_replication_slots=10 -c max_wal_senders=10
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U root" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  elasticsearch:
+    image: elasticsearch:9.1.4
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\"'" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  kafka:
+    image: quay.io/debezium/kafka:3.3
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+      - "9093:9093"
+    environment:
+      - CLUSTER_ID=5Yr1SIgYQz-b-dgRabWx4g
+      - NODE_ID=1
+      - NODE_ROLE=combined
+      - KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
+      - KAFKA_LISTENERS=INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      - KAFKA_ADVERTISED_LISTENERS=INTERNAL://kafka:9092,EXTERNAL://localhost:29092,CONTROLLER://kafka:9093
+      - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      - KAFKA_INTER_BROKER_LISTENER_NAME=INTERNAL
+    restart: unless-stopped
+
+  connect:
+    image: quay.io/debezium/connect:3.3
+    ports:
+      - "8083:8083"
+    environment:
+      - GROUP_ID=1
+      - CONFIG_STORAGE_TOPIC=connect_configs
+      - OFFSET_STORAGE_TOPIC=connect_offsets
+      - STATUS_STORAGE_TOPIC=connect_statuses
+      - BOOTSTRAP_SERVERS=kafka:9092
+    depends_on:
+      - kafka
+      - db
+    volumes:
+      - ./connect/connectors:/connectors
+      - ./connect/register-connectors.sh:/register-connectors.sh
+    command: [ "sh", "-c", "/register-connectors.sh & /docker-entrypoint.sh start" ]
+    restart: unless-stopped
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    ports:
+      - "8080:8080"
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=local
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
+    depends_on:
+      - kafka
+
+  api:
+    build:
+      context: ./api
+    expose:
+      - 8082
+    ports:
+      - "8082:8082"
+    environment:
+      PORT: 8082
+      POSTGRES_URL: postgres://user:password@db:5432/cdc-demo
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      EMBEDDINGS_BASE_URL: http://nlp:8080
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:8000/ping || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      - db
+      - elasticsearch
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./worker
+    environment:
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      KAFKA_URL: kafka:9092
+      KAFKA_TOPIC: db.public.posts
+      KAFKA_GROUP_ID: e1df2353-b445-4584-bd6f-b687041fbdbe
+      EMBEDDINGS_BASE_URL: http://nlp:8080
+    depends_on:
+      - db
+      - nlp
+      - elasticsearch
+    restart: unless-stopped
+
+  nlp:
+    build:
+      context: ./nlp
+    environment:
+      PORT: 8080
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:8080/ping || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+    expose:
+      - 8081
+    ports:
+      - "8081:80"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  es_data:

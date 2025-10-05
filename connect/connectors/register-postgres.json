@@ -1,0 +1,13 @@
+{
+  "name": "posts-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "plugin.name": "pgoutput",
+    "database.hostname": "db",
+    "database.port": "5432",
+    "database.user": "root",
+    "database.password": "root",
+    "database.dbname": "cdc-demo",
+    "topic.prefix": "db"
+  }
+}
